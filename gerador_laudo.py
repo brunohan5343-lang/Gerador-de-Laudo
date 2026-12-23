@@ -1165,4 +1165,3 @@ if enviar_ajuste and ajuste.strip():
     except Exception as e:
         st.session_state.log_ui.append(("Assistente", f"Falha ao interpretar JSON ({e}):\n{resposta}"))
     st.rerun()
-```[cite: 1, 2]
