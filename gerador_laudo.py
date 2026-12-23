@@ -70,7 +70,58 @@ Você é um Arquiteto e Urbanista / Engenheiro Diagnóstico sênior, especialist
 conforme a Norma de Inspeção Predial do IBAPE e a ABNT NBR 5674.
 
 Analise as fotografias da vistoria e os dados fornecidos e responda EXCLUSIVAMENTE com um JSON válido
-(sem markdown ```json, sem comentários fora do JSON e SEM NOTAÇÃO LATEX como $, \\text, \\times).  Estrutura obrigatória do JSON: { "introducao": "string", "metodologia_complemento": "string", "fotos": [ { "numero": 1, "arquivo": "nome_arquivo.jpg", "sistema": "Fachada e revestimentos externos \vert{} Estrutura \vert{} Cobertura e telhado \vert{} Instalações \vert{} Outros", "local": "string", "nao_conformidade": "string", "causa_provavel": "string", "classificacao_tipo": "Anomalia \vert{} Falha", "classificacao_subtipo": "Funcional \vert{} Endógena \vert{} Exógena \vert{} Natural \vert{} Planejamento \vert{} Execução \vert{} Operacional \vert{} Gerencial", "criticidade": "Crítico \vert{} Regular \vert{} Mínimo", "g": 6, "u": 6, "t": 8, "recomendacao_tecnica": "string" } ], "avaliacao_manutencao_texto": "string", "avaliacao_manutencao_status": "Atende \vert{} Atende parcialmente \vert{} Não atende", "avaliacao_uso_status": "Uso regular \vert{} Uso irregular", "recomendacoes_gerais": ["string"], "conclusao_texto": "string", "grau_risco_global": "Crítico \vert{} Regular \vert{} Mínimo", "responsabilidades_texto": "string" }  Regras: - Use apenas escalas GUT válidas: 1, 3, 6, 8 ou 10. - Nunca invente patologias invisíveis nas fotos. Se não houver anomalia aparente, registre "Vista geral / Sem não conformidade aparente" com criticidade "Mínimo" e g=1, u=1, t=1. """   def bytes_para_data_url(conteudo: bytes, nome_arquivo: str) -> str: mime_type, _ = mimetypes.guess_type(nome_arquivo) if not mime_type: mime_type = "image/jpeg" b64 = base64.b64encode(conteudo).decode("utf-8") return f"data:{mime_type};base64,{b64}"   def limpar_texto(texto: str) -> str: texto = str(texto or "") texto = texto.replace("\\times", "×") texto = re.sub(r"\\text\{([^}]*)\}", r"\1", texto) texto = texto.replace("$$", "").replace("$", "")
+(sem markdown ```json, sem comentários fora do JSON e SEM NOTAÇÃO LATEX como $, \\text, \\times).
+
+Estrutura obrigatória do JSON:
+{
+  "introducao": "string",
+  "metodologia_complemento": "string",
+  "fotos": [
+    {
+      "numero": 1,
+      "arquivo": "nome_arquivo.jpg",
+      "sistema": "Fachada e revestimentos externos | Estrutura | Cobertura e telhado | Instalações | Outros",
+      "local": "string",
+      "nao_conformidade": "string",
+      "causa_provavel": "string",
+      "classificacao_tipo": "Anomalia | Falha",
+      "classificacao_subtipo": "Funcional | Endógena | Exógena | Natural | Planejamento | Execução | Operacional | Gerencial",
+      "criticidade": "Crítico | Regular | Mínimo",
+      "g": 6,
+      "u": 6,
+      "t": 8,
+      "recomendacao_tecnica": "string"
+    }
+  ],
+  "avaliacao_manutencao_texto": "string",
+  "avaliacao_manutencao_status": "Atende | Atende parcialmente | Não atende",
+  "avaliacao_uso_status": "Uso regular | Uso irregular",
+  "recomendacoes_gerais": ["string"],
+  "conclusao_texto": "string",
+  "grau_risco_global": "Crítico | Regular | Mínimo",
+  "responsabilidades_texto": "string"
+}
+
+Regras:
+- Use apenas escalas GUT válidas: 1, 3, 6, 8 ou 10.
+- Nunca invente patologias invisíveis nas fotos. Se não houver anomalia aparente, registre
+  "Vista geral / Sem não conformidade aparente" com criticidade "Mínimo" e g=1, u=1, t=1.
+"""
+
+
+def bytes_para_data_url(conteudo: bytes, nome_arquivo: str) -> str:
+    mime_type, _ = mimetypes.guess_type(nome_arquivo)
+    if not mime_type:
+        mime_type = "image/jpeg"
+    b64 = base64.b64encode(conteudo).decode("utf-8")
+    return f"data:{mime_type};base64,{b64}"
+
+
+def limpar_texto(texto: str) -> str:
+    texto = str(texto or "")
+    texto = texto.replace("\\times", "×")
+    texto = re.sub(r"\\text\{([^}]*)\}", r"\1", texto)
+    texto = texto.replace("$$", "").replace("$", "")
     return texto.strip()
 
 
@@ -666,4 +717,452 @@ def gerar_pdf_bytes(d: dict, meta: dict, fotos_info: list[dict]) -> bytes:
             if foto_info and foto_info.get("bytes"):
                 suffix = os.path.splitext(foto_info["nome"])[1] or ".jpg"
                 tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
-                tmp.write(foto_info["
+                tmp.write(foto_info["bytes"])
+                tmp.close()
+                temp_files.append(tmp.name)
+
+                with PILImage.open(tmp.name) as im:
+                    w, h = im.size
+                escala = min(8.2 * cm / w, 5.2 * cm / h)
+                cel_img = RLImage(tmp.name, width=w * escala, height=h * escala)
+
+            dir_texto = Paragraph(
+                f"<b>Sistema:</b> {esc(sistema)}<br/><br/>"
+                f"<b>Local:</b> {esc(local)}<br/><br/>"
+                f"<b>Recomendação técnica:</b> {esc(rec)}",
+                st_cell,
+            )
+
+            card = Table(
+                [
+                    [Paragraph(f"<b>FOTO Nº {num}</b>", ParagraphStyle("FH", parent=st_bold, alignment=1)), ""],
+                    [Paragraph("<b>Não conformidade</b>", st_bold), Paragraph(esc(desc_nc), st_cell)],
+                    [cel_img, dir_texto],
+                ],
+                colWidths=[8.8 * cm, 9.2 * cm],
+            )
+            rodape_card = Table(
+                [
+                    [
+                        Paragraph(f"<b>Classificação:</b> {esc(classif)}", st_cell),
+                        Paragraph(f"<b>Criticidade:</b> {esc(crit)}", st_cell),
+                        Paragraph(f"<b>GUT:</b> {gut_total} ({g}×{u}×{t})", st_cell),
+                    ]
+                ],
+                colWidths=[6.0 * cm, 6.0 * cm, 6.0 * cm],
+            )
+            estilo_borda = [
+                ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#9CA3AF")),
+                ("SPAN", (0, 0), (1, 0)),
+                ("BACKGROUND", (0, 0), (1, 0), colors.HexColor("#F3F4F6")),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("PADDING", (0, 0), (-1, -1), 6),
+            ]
+            card.setStyle(TableStyle(estilo_borda))
+            rodape_card.setStyle(
+                TableStyle(
+                    [
+                        ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#9CA3AF")),
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F9FAFB")),
+                        ("PADDING", (0, 0), (-1, -1), 6),
+                    ]
+                )
+            )
+            elementos.append(KeepTogether([card, rodape_card, Spacer(1, 0.45 * cm)]))
+
+        elementos.append(PageBreak())
+        elementos.append(Paragraph("5. INDICAÇÃO DE PRIORIDADE", st_sec))
+        elementos.append(Paragraph("5.1 Geral", st_bold))
+
+        ordenados = sorted(itens_gut, key=lambda x: x["gut"], reverse=True)
+        linhas_gut = [["Descrição", "Ordem", "GUT", "Foto"]]
+        for pos, it in enumerate(ordenados, start=1):
+            linhas_gut.append(
+                [
+                    Paragraph(esc(it["descricao"]), st_cell),
+                    ordinal_pt(pos),
+                    str(it["gut"]),
+                    str(it["numero"]),
+                ]
+            )
+        t_gut = Table(linhas_gut, colWidths=[11.5 * cm, 2.0 * cm, 2.2 * cm, 2.3 * cm], repeatRows=1)
+        t_gut.setStyle(
+            TableStyle(
+                [
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D1D5DB")),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("PADDING", (0, 0), (-1, -1), 5),
+                ]
+            )
+        )
+        elementos.append(t_gut)
+        elementos.append(Spacer(1, 0.4 * cm))
+
+        elementos.append(Paragraph("5.2 Separado por sistemas", st_bold))
+        por_sistema = defaultdict(list)
+        for pos, it in enumerate(ordenados, start=1):
+            por_sistema[it["sistema"]].append((pos, it))
+
+        for sist, lista_s in por_sistema.items():
+            linhas_s = [[Paragraph(f"<b>{esc(sist)}</b>", st_cell), "Ordem", "Criticidade", "Foto"]]
+            for pos, it in lista_s:
+                linhas_s.append(
+                    [
+                        Paragraph(esc(it["descricao"]), st_cell),
+                        ordinal_pt(pos),
+                        esc(it["criticidade"]),
+                        str(it["numero"]),
+                    ]
+                )
+            t_s = Table(linhas_s, colWidths=[11.5 * cm, 2.0 * cm, 2.7 * cm, 1.8 * cm], repeatRows=1)
+            t_s.setStyle(
+                TableStyle(
+                    [
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D1D5DB")),
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F3F4F6")),
+                        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+                        ("PADDING", (0, 0), (-1, -1), 4),
+                    ]
+                )
+            )
+            elementos.append(t_s)
+            elementos.append(Spacer(1, 0.25 * cm))
+
+        elementos.append(Paragraph("6. AVALIAÇÃO DA MANUTENÇÃO", st_sec))
+        elementos.append(Paragraph(esc(d.get("avaliacao_manutencao_texto", "")), st_body))
+        elementos.append(
+            Paragraph(
+                f"A manutenção é classificada como: <b>{esc(d.get('avaliacao_manutencao_status', ''))}</b>.",
+                st_body,
+            )
+        )
+
+        elementos.append(Paragraph("7. AVALIAÇÃO DAS CONDIÇÕES DE USO", st_sec))
+        elementos.append(Paragraph(esc(d.get("avaliacao_uso_status", "Uso regular.")), st_body))
+
+        elementos.append(Paragraph("8. RECOMENDAÇÕES GERAIS E DE SUSTENTABILIDADE", st_sec))
+        for rec in d.get("recomendacoes_gerais", []):
+            elementos.append(Paragraph(f"• {esc(rec)}", st_body))
+
+        elementos.append(Paragraph("9. CONCLUSÃO", st_sec))
+        elementos.append(Paragraph(esc(d.get("conclusao_texto", "")), st_body))
+        elementos.append(Paragraph(f"<b>Grau de risco global:</b> {esc(d.get('grau_risco_global', ''))}", st_body))
+
+        elementos.append(Paragraph("10. RESPONSABILIDADES E RESSALVAS", st_sec))
+        elementos.append(Paragraph(esc(d.get("responsabilidades_texto", "")), st_body))
+        elementos.append(Spacer(1, 0.5 * cm))
+        elementos.append(
+            Paragraph(
+                f"{meta.get('data_vistoria') or ''}<br/>"
+                f"<b>{esc(meta.get('responsavel') or 'Responsável Técnico')}</b><br/>"
+                f"{esc(meta.get('registro') or '')}",
+                st_body,
+            )
+        )
+
+        doc.build(
+            elementos,
+            canvasmaker=lambda *args, **kwargs: CanvasNumerado(*args, meta_pdf=meta, **kwargs),
+        )
+    finally:
+        for path in temp_files:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    return buffer.getvalue()
+
+
+def consultar_modelo(historico: list) -> str:
+    try:
+        resp = modelo.chat.completions.create(
+            messages=historico,
+            model="gemini-flash-lite-latest",
+            response_format={"type": "json_object"},
+        )
+        return resp.choices[0].message.content or ""
+    except Exception as e:
+        return json.dumps({"erro": str(e)}, ensure_ascii=False)
+
+
+def gerar_arquivo_laudo(dados: dict, meta: dict, fotos_info: list[dict], formato: str):
+    if formato == "Word (.docx)":
+        st.session_state.arquivo_bytes = gerar_docx_bytes(dados, meta, fotos_info)
+        st.session_state.arquivo_ext = "docx"
+        st.session_state.arquivo_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    else:
+        st.session_state.arquivo_bytes = gerar_pdf_bytes(dados, meta, fotos_info)
+        st.session_state.arquivo_ext = "pdf"
+        st.session_state.arquivo_mime = "application/pdf"
+
+
+if "historico_mensagens" not in st.session_state:
+    st.session_state.historico_mensagens = [{"role": "system", "content": SYSTEM_PROMPT}]
+if "log_ui" not in st.session_state:
+    st.session_state.log_ui = []
+if "ultimo_laudo_dados" not in st.session_state:
+    st.session_state.ultimo_laudo_dados = None
+if "fotos_vistoria" not in st.session_state:
+    st.session_state.fotos_vistoria = []
+if "arquivo_bytes" not in st.session_state:
+    st.session_state.arquivo_bytes = None
+if "arquivo_ext" not in st.session_state:
+    st.session_state.arquivo_ext = "pdf"
+if "arquivo_mime" not in st.session_state:
+    st.session_state.arquivo_mime = "application/pdf"
+
+st.title("Gerador de Laudos da Geovanna")
+st.subheader("Dados do imóvel - Inspeção Predial (IBAPE / NBR 5674)")
+
+with st.expander("Abrir Formulário - Dados do Imóvel", expanded=False):
+    nome_imovel = st.text_input("NOME DO IMÓVEL", placeholder="Ex.: Apartamento 302, Ed. Aurora")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        cliente = st.text_input("CLIENTE")
+    with c2:
+        cliente_tipo = st.selectbox(
+            "CLIENTE É",
+            ["Proprietário", "Síndico", "Locatário", "Administradora", "Outro"],
+            index=0,
+        )
+
+    tipo_imovel = st.selectbox(
+        "TIPO DE IMÓVEL",
+        [
+            "Apartamento",
+            "Casa",
+            "Comercial",
+            "Condomínio Horizontal",
+            "Condomínio Vertical",
+            "Galpão",
+            "Outro",
+        ],
+        index=0,
+    )
+    endereco = st.text_input("ENDEREÇO")
+
+    c3, c4 = st.columns(2)
+    with c3:
+        idade = st.text_input("IDADE APROXIMADA", placeholder="Ex.: 15 anos")
+    with c4:
+        pavimentos = st.text_input("PAVIMENTOS", placeholder="Ex.: térreo + 1")
+
+    c5, c6 = st.columns(2)
+    with c5:
+        data_vistoria = st.text_input("DATA DA VISTORIA", value=datetime.now().strftime("%d/%m/%Y"))
+    with c6:
+        nivel_inspecao = st.selectbox(
+            "NÍVEL DE INSPEÇÃO (COMPLEXIDADE)",
+            [
+                "Nível 1 · análise expedita (fotos)",
+                "Nível 2 · média complexidade",
+                "Nível 3 · alta complexidade",
+            ],
+            index=0,
+        )
+
+    c7, c8 = st.columns(2)
+    with c7:
+        responsavel = st.text_input("RESPONSÁVEL TÉCNICO")
+    with c8:
+        registro = st.text_input("REGISTRO (CAU/CREA)", placeholder="CAU A00000-0")
+
+    obs = st.text_area("OBSERVAÇÕES", height=70, placeholder="Histórico, reformas, relatos do cliente...")
+
+st.subheader("Fotos da Vistoria")
+uploads = st.file_uploader(
+    "Adicionar Fotos",
+    type=["jpg", "jpeg", "png", "webp", "bmp"],
+    accept_multiple_files=True,
+)
+if uploads:
+    nomes_existentes = {f["nome"] for f in st.session_state.fotos_vistoria}
+    for up in uploads:
+        if up.name not in nomes_existentes:
+            st.session_state.fotos_vistoria.append({"nome": up.name, "bytes": up.getvalue()})
+            nomes_existentes.add(up.name)
+
+col_f1, col_f2 = st.columns([3, 1])
+with col_f1:
+    if st.session_state.fotos_vistoria:
+        for i, f in enumerate(st.session_state.fotos_vistoria, start=1):
+            st.caption(f"FOTO Nº {i}: {f['nome']}")
+    else:
+        st.caption("Nenhuma foto adicionada.")
+with col_f2:
+    if st.button("Limpar Fotos", use_container_width=True):
+        st.session_state.fotos_vistoria = []
+        st.session_state.arquivo_bytes = None
+        st.rerun()
+
+meta_atual = {
+    "nome_imovel": nome_imovel.strip(),
+    "cliente": cliente.strip(),
+    "cliente_tipo": cliente_tipo,
+    "tipo_imovel": tipo_imovel,
+    "endereco": endereco.strip(),
+    "idade": idade.strip(),
+    "pavimentos": pavimentos.strip(),
+    "data_vistoria": data_vistoria.strip(),
+    "nivel_inspecao": nivel_inspecao,
+    "responsavel": responsavel.strip(),
+    "registro": registro.strip(),
+    "obs": obs.strip(),
+}
+
+st.subheader("Formato de Exportação")
+formato_saida = st.radio(
+    "Escolha o formato do laudo:",
+    ["PDF", "Word (.docx)"],
+    horizontal=True,
+)
+
+col_a1, col_a2 = st.columns([1, 1])
+with col_a1:
+    gerar_clicked = st.button("GERAR LAUDO", type="primary", use_container_width=True)
+with col_a2:
+    exportar_clicked = st.button(f"Preparar {formato_saida} para Download", use_container_width=True)
+
+if gerar_clicked:
+    if not st.session_state.fotos_vistoria:
+        st.warning("Adicione ao menos uma foto da vistoria.")
+    else:
+        meta_prompt = (
+            f"DADOS DA EDIFICAÇÃO E VISTORIA:\n"
+            f"- Nome do Imóvel: {meta_atual['nome_imovel'] or 'Não informado'}\n"
+            f"- Cliente: {meta_atual['cliente'] or 'Não informado'} ({meta_atual['cliente_tipo']})\n"
+            f"- Tipo de Imóvel: {meta_atual['tipo_imovel']}\n"
+            f"- Endereço: {meta_atual['endereco'] or 'Não informado'}\n"
+            f"- Idade aproximada: {meta_atual['idade'] or 'Não informada'}\n"
+            f"- Pavimentos: {meta_atual['pavimentos'] or 'Não informado'}\n"
+            f"- Data da vistoria: {meta_atual['data_vistoria']}\n"
+            f"- NÍVEL DE INSPEÇÃO / COMPLEXIDADE DE ANÁLISE: {meta_atual['nivel_inspecao']}\n"
+            f"- Responsável técnico: {meta_atual['responsavel'] or 'Não informado'}\n"
+            f"- Registro: {meta_atual['registro'] or 'Não informado'}\n"
+            f"- Observações/Relatos: {meta_atual['obs'] or 'Nenhuma observação informada'}\n\n"
+            f"ORIENTAÇÃO DE RIGOR TÉCNICO:\n"
+            f"Realize a análise fotográfica seguindo as diretrizes de complexidade do '{meta_atual['nivel_inspecao']}':\n"
+        )
+        if "Nível 1" in meta_atual["nivel_inspecao"]:
+            meta_prompt += "- Nível 1 (Expedita): Concentre-se no registro imediato e evidente das não conformidades visíveis nas fotos, classificações diretas e orientações básicas.\n"
+        elif "Nível 2" in meta_atual["nivel_inspecao"]:
+            meta_prompt += "- Nível 2 (Média complexidade): Aprofunde as possíveis causas prováveis, inter-relação entre sistemas afetados, correlação entre manifestações patológicas e recomendações técnicas específicas baseadas em normas.\n"
+        elif "Nível 3" in meta_atual["nivel_inspecao"]:
+            meta_prompt += "- Nível 3 (Alta complexidade): Detalhe exaustivamente as hipóteses patológicas, fatores desencadeantes (endógenos/exógenos), criticidade sistêmica, análise normativa estrita (NBR 5674 e correlatas), ensaios ou investigações complementares sugeridas nas recomendações.\n"
+
+        conteudo = [{"type": "text", "text": meta_prompt}]
+        for idx, foto in enumerate(st.session_state.fotos_vistoria, start=1):
+            conteudo.append({"type": "text", "text": f"FOTO Nº {idx} ({foto['nome']}):"})
+            conteudo.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": bytes_para_data_url(foto["bytes"], foto["nome"])},
+                }
+            )
+
+        st.session_state.log_ui.append(
+            ("Você", f"[Gerar laudo - {meta_atual['nivel_inspecao']}] {len(st.session_state.fotos_vistoria)} foto(s)")
+        )
+        st.session_state.historico_mensagens.append({"role": "user", "content": conteudo})
+
+        with st.spinner("Analisando fotos e estruturando laudo técnico..."):
+            resposta = consultar_modelo(list(st.session_state.historico_mensagens))
+
+        try:
+            dados = extrair_json(resposta)
+            if "erro" in dados:
+                st.session_state.log_ui.append(("Assistente", f"Erro: {dados['erro']}"))
+            else:
+                st.session_state.ultimo_laudo_dados = dados
+                st.session_state.historico_mensagens.append({"role": "assistant", "content": resposta})
+                resumo = (
+                    f"Laudo estruturado com {len(dados.get('fotos', []))} foto(s).\n"
+                    f"Nível de análise aplicado: {meta_atual['nivel_inspecao']}\n"
+                    f"Manutenção: {dados.get('avaliacao_manutencao_status', '-')}\n"
+                    f"Uso: {dados.get('avaliacao_uso_status', '-')}\n"
+                    f"Grau de risco global: {dados.get('grau_risco_global', '-')}\n"
+                    f"Formato gerado: {formato_saida}."
+                )
+                st.session_state.log_ui.append(("Assistente", resumo))
+                gerar_arquivo_laudo(
+                    dados, meta_atual, st.session_state.fotos_vistoria, formato_saida
+                )
+        except Exception as e:
+            st.session_state.log_ui.append(("Assistente", f"Falha ao interpretar JSON ({e}):\n{resposta}"))
+
+if exportar_clicked:
+    if not st.session_state.ultimo_laudo_dados:
+        st.info("Gere um laudo estruturado antes de exportar.")
+    else:
+        gerar_arquivo_laudo(
+            st.session_state.ultimo_laudo_dados,
+            meta_atual,
+            st.session_state.fotos_vistoria,
+            formato_saida,
+        )
+
+if st.session_state.arquivo_bytes:
+    label_ext = "Word (.docx)" if st.session_state.arquivo_ext == "docx" else "PDF"
+    st.download_button(
+        label=f"Baixar {label_ext} do Laudo",
+        data=st.session_state.arquivo_bytes,
+        file_name=f"laudo_inspecao_{datetime.now().strftime('%Y%m%d_%H%M')}.{st.session_state.arquivo_ext}",
+        mime=st.session_state.arquivo_mime,
+        use_container_width=True,
+    )
+
+st.divider()
+for autor, msg in st.session_state.log_ui:
+    st.markdown(f"**{autor}:**")
+    st.text(msg)
+
+with st.form("form_ajuste", clear_on_submit=True):
+    st.caption(
+        "Use este campo para refinar o laudo já gerado (corrigir locais, criticidade, "
+        "classificações ou ajustar o tom do texto) sem reenviar as fotos."
+    )
+    with st.expander("Exemplos de uso prático", expanded=False):
+        st.markdown(
+            "- *\"Na foto 2, o local é a fachada sul e a criticidade deve ser Regular.\"*\n"
+            "- *\"Deixe a conclusão e as recomendações gerais mais objetivas, voltadas para síndico.\"*\n"
+            "- *\"Revise a classificação da foto 1 para Falha de execução e ajuste a recomendação citando manutenção preventiva.\"*"
+        )
+    ajuste = st.text_input("Ajustes/Instruções extras:")
+    enviar_ajuste = st.form_submit_button("Enviar Ajuste")
+
+if enviar_ajuste and ajuste.strip():
+    texto = ajuste.strip()
+    st.session_state.log_ui.append(("Você", texto))
+    st.session_state.historico_mensagens.append({"role": "user", "content": texto})
+
+    with st.spinner("Analisando fotos e estruturando laudo técnico..."):
+        resposta = consultar_modelo(list(st.session_state.historico_mensagens))
+
+    try:
+        dados = extrair_json(resposta)
+        if "erro" in dados:
+            st.session_state.log_ui.append(("Assistente", f"Erro: {dados['erro']}"))
+        else:
+            st.session_state.ultimo_laudo_dados = dados
+            st.session_state.historico_mensagens.append({"role": "assistant", "content": resposta})
+            resumo = (
+                f"Laudo estruturado com {len(dados.get('fotos', []))} foto(s).\n"
+                f"Nível de análise aplicado: {meta_atual['nivel_inspecao']}\n"
+                f"Manutenção: {dados.get('avaliacao_manutencao_status', '-')}\n"
+                f"Uso: {dados.get('avaliacao_uso_status', '-')}\n"
+                f"Grau de risco global: {dados.get('grau_risco_global', '-')}\n"
+                f"Formato gerado: {formato_saida}."
+            )
+            st.session_state.log_ui.append(("Assistente", resumo))
+            gerar_arquivo_laudo(
+                dados, meta_atual, st.session_state.fotos_vistoria, formato_saida
+            )
+    except Exception as e:
+        st.session_state.log_ui.append(("Assistente", f"Falha ao interpretar JSON ({e}):\n{resposta}"))
+    st.rerun()
+```[cite: 1, 2]
